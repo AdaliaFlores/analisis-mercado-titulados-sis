@@ -181,8 +181,6 @@
       </ul>`));
   }
 
-  let cargandoDesempleo = false;
-
   window.cargarReporteDesempleo = async function () {
     if (cargandoDesempleo) return;
 
