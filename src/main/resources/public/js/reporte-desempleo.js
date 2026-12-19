@@ -184,9 +184,6 @@
   window.cargarReporteDesempleo = async function () {
     const cont = document.getElementById('contenedorDesempleo');
     if (!cont) return;
-    // Evita peticiones y renderizados duplicados si el usuario hace clics seguidos.
-    if (cargandoDesempleo) return;
-    cargandoDesempleo = true;
     cont.innerHTML = `
       <div class="col-12 text-center py-5">
         <div class="spinner-border text-danger mb-3" role="status" aria-hidden="true"></div>
