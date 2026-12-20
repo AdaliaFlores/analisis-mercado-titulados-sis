@@ -294,7 +294,7 @@
       <div class="col-12 mt-3">
         <div class="card border-0 shadow-sm">
           <div class="card-body">
-            <h6 class="fw-bold text-info">Nivel de formación deseado · Frecuencias</h6>
+            <h6 class="fw-bold text-info">Nivel de formación alcanzado o en curso · Frecuencias</h6>
             <div class="row g-3">
               ${(niveles || []).map(x => `
                 <div class="col-md-4 col-lg-3">

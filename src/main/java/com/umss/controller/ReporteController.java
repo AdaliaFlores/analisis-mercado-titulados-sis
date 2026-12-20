@@ -147,6 +147,7 @@ public class ReporteController {
             r.put("nivelesFormacion", EncuestaDAO.nivelesFormacionDeseados());
             r.put("cruceNivelOrg", EncuestaDAO.cruceNivelOrganizacion(10));
             r.put("cruceAreaNivel", EncuestaDAO.cruceAreaNivel());
+            r.put("gradosAlcanzados", EncuestaDAO.nivelesFormacionDeseados());
             // Financiamiento
             Map<String, Object> fin = EncuestaDAO.tablaFinanciamiento();
             r.put("financiamiento", fin);

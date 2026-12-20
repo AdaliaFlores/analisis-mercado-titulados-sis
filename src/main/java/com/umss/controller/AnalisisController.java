@@ -10,9 +10,8 @@ import java.sql.SQLException;
 
 public class AnalisisController {
 
-    private static final int MAX_FILTROS = 5;   // parámetros fp1/fv1 ... fp5/fv5
+    private static final int MAX_FILTROS = 5;  
 
-    /** GET /api/analisis/frecuencias?pregunta=19&agrupada=true&fp1=18&fv1=PRIVADO */
     public static void frecuencias(Context ctx) {
         try {
             int pregunta = Integer.parseInt(ctx.queryParam("pregunta"));
@@ -25,12 +24,20 @@ public class AnalisisController {
         }
     }
 
-    /** GET /api/analisis/promedio?valor=27&grupo=19&fp1=18&fv1=PRIVADO */
     public static void promedio(Context ctx) {
         try {
             int valor = Integer.parseInt(ctx.queryParam("valor"));
             int grupo = Integer.parseInt(ctx.queryParam("grupo"));
-            ctx.json(AnalisisDAO.promedioPorGrupo(valor, grupo, leerFiltros(ctx)));
+
+            boolean agrupada = "true".equals(ctx.queryParam("agrupada"));
+
+            ctx.json(AnalisisDAO.promedioPorGrupo(
+                valor,
+                grupo,
+                agrupada,
+                leerFiltros(ctx)
+            ));
+
         } catch (NumberFormatException e) {
             ctx.status(400).result("Parámetros inválidos");
         } catch (Exception e) {
@@ -38,10 +45,6 @@ public class AnalisisController {
         }
     }
 
-    /**
-     * GET /api/analisis/chi-cuadrado?x=19&y=27&modo=auto|completa|agrupada
-     * auto: usa la tabla completa; si no cumple los supuestos y existe agrupación, usa la agrupada.
-     */
     public static void chiCuadrado(Context ctx) {
         try {
             int x = Integer.parseInt(ctx.queryParam("x"));

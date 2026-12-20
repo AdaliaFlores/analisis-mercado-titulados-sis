@@ -66,11 +66,6 @@ public class EncuestaDAO {
         return lista;
     }
 
-    /**
-     * Devuelve una fila por envío con las respuestas de origen, entregable y
-     * financiamiento. Se incluyen los envíos que respondieron p30 aunque les
-     * falte p31 o p32, para poder informar los casos incompletos.
-     */
     public static List<RegistroEmprendimiento> obtenerRegistrosEmprendimiento() throws SQLException {
         List<RegistroEmprendimiento> lista = new ArrayList<>();
         String sql = "SELECT MAX(CASE WHEN pregunta_id = 30 THEN TRIM(respuesta) END) AS origen, "
@@ -96,11 +91,6 @@ public class EncuestaDAO {
         return lista;
     }
 
-    /**
-     * Devuelve una fila por envío con las variables del reporte de desempleo.
-     * Se conservan todos los envíos con al menos una de las preguntas y no se
-     * modifica la base de datos; las respuestas de texto se normalizan después.
-     */
     public static List<RegistroDesempleo> obtenerRegistrosDesempleo() throws SQLException {
         List<RegistroDesempleo> lista = new ArrayList<>();
         String sql = "SELECT "
