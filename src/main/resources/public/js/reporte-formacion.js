@@ -37,12 +37,16 @@
             <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">Formación continua</span>
             = áreas de interés de posgrado y nivel de formación deseado.
             <span class="badge bg-secondary-subtle text-dark border border-secondary-subtle">Financiamiento</span>
-            = matriz de contingencia Nivel × Fuente de financiamiento + diagnóstico χ² (gl, p-valor).
+            = matriz de contingencia Nivel × Fuente de financiamiento + diagnóstico χ² (gl, p-valor) y cruce Formación complementaria × Financiamiento del emprendimiento.
           </div>
         </div>`);
 
       renderFormacionContinua(cont, d);
-      renderFinanciamiento(cont, d.financiamiento || {}, d.nivelesFormacion);
+      renderFinanciamiento(cont, d.financiamiento || {}, d.nivelesFormacion,
+        (d.financiamiento && d.financiamiento.columnas) || []);
+      renderFinanciamientoComplementaria(cont, d.financiamientoComplementaria || {},
+        (d.financiamientoComplementaria && d.financiamientoComplementaria.filasFiltro) || [],
+        (d.financiamientoComplementaria && d.financiamientoComplementaria.columnasFiltro) || []);
       renderResumen(cont, d);
     } catch (e) {
       destruirGraficos();
@@ -282,12 +286,10 @@
     });
   }
 
-  function renderFinanciamiento(cont, fin, niveles) {
-    const chi2 = fin.chi2 || {};
-    const filas = fin.filas || [];
-    const columnas = fin.columnas || [];
-    const celdas = fin.celdas || [];
-    const tieneDatos = fin.tieneDatos;
+  function renderFinanciamiento(cont, fin, niveles, fuentesDisponibles) {
+    const fuentes = [...new Set([...(fuentesDisponibles || []), ...((fin && fin.columnas) || [])])];
+    const cuerpoId = 'cuerpoMatrizFinanciamiento';
+    let versionMatriz = 0;
 
     // Nivel de formación deseado · Frecuencias (unido con la matriz de financiamiento)
     cont.insertAdjacentHTML('beforeend', `
@@ -310,114 +312,280 @@
         </div>
       </div>`);
 
-    const valor = (f, c) => {
-      const cel = celdas.find(x => x.valorX === f && x.valorY === c);
-      return cel ? cel.total : 0;
+    // Matriz de contingencia con filtro por fuente de financiamiento
+    cont.insertAdjacentHTML('beforeend', `
+      <div class="col-12 mt-3">
+        <div class="card border-0 shadow-sm">
+          <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <div>
+                <h6 class="fw-bold text-secondary mb-0">Mecanismos de financiamiento · Matriz de contingencia (Nivel × Fuente de financiamiento)</h6>
+                <div class="small text-muted">El análisis se recalcula para la categoría de fuente de financiamiento seleccionada.</div>
+              </div>
+              <div class="d-flex align-items-center gap-2">
+                <label for="filtroFuenteFinanciamiento" class="small text-muted mb-0">Filtrar fuente:</label>
+                <select id="filtroFuenteFinanciamiento" class="form-select form-select-sm" style="width:auto;max-width:22rem;">
+                  <option value="Todas">Todas las fuentes</option>
+                  ${fuentes.map(c => `<option value="${escapar(c)}">${escapar(c)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div id="${cuerpoId}"></div>
+          </div>
+        </div>
+      </div>`);
+
+    const pintar = (datos) => {
+      const chi2 = datos.chi2 || {};
+      const filas = datos.filas || [];
+      const columnas = datos.columnas || [];
+      const celdas = datos.celdas || [];
+      const totalN = datos.totalN ?? celdas.reduce((s, x) => s + (x.total || 0), 0);
+      const tieneDatos = Boolean(datos.tieneDatos) && totalN > 0 && filas.length > 0 && columnas.length > 0;
+      const gl = Number(chi2.gradosLibertad || 0);
+      const permiteChi = tieneDatos && gl > 0;
+
+      const valor = (f, c) => {
+        const cel = celdas.find(x => x.valorX === f && x.valorY === c);
+        return cel ? cel.total : 0;
+      };
+      const conteoFilas = datos.conteoFilas || {};
+      const conteoCols = datos.conteoCols || {};
+
+      let html = `
+        <div class="table-responsive mt-2">
+          <table class="table table-sm table-bordered text-center align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Nivel / Financiamiento</th>
+                ${columnas.map(c => `<th>${escapar(c)}</th>`).join('') || '<th>(Sin columnas)</th>'}
+                <th class="table-secondary">Total fila</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filas.map(f => `
+                <tr>
+                  <th class="text-start">${escapar(f)}</th>
+                  ${(columnas.length ? columnas.map(c => `<td>${valor(f, c)}</td>`).join('') : '<td>0</td>')}
+                  <td class="table-secondary fw-bold">${conteoFilas[f] || 0}</td>
+                </tr>
+              `).join('') || '<tr><td colspan="2" class="text-muted">Sin datos de filas</td></tr>'}
+              <tr class="table-light">
+                <th class="text-start">Total columna</th>
+                ${columnas.map(c => `<td class="fw-bold">${conteoCols[c] || 0}</td>`).join('')}
+                <td class="table-secondary fw-bold">${totalN}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="small text-muted mt-2">
+          ${tieneDatos
+            ? 'Matriz de contingencia observada. Las celdas muestran frecuencias absolutas para cada cruce del filtro seleccionado.'
+            : 'Sin datos suficientes para construir la matriz con el filtro seleccionado.'}
+        </div>`;
+
+      if (!tieneDatos) {
+        html += `
+          <div class="alert alert-warning border mt-3 mb-0 small">
+            <strong>Sin datos:</strong> No existen respuestas suficientes registradas para ejecutar la prueba de independencia Chi-cuadrado (N = 0).
+          </div>`;
+      } else if (!permiteChi) {
+        html += `
+          <div class="alert alert-warning border mt-3 mb-0 small">
+            <strong>Filtro de una sola fuente:</strong> con "${escapar(columnas[0] || '')}" no se calcula χ² porque la prueba requiere al menos dos categorías de financiamiento. Selecciona <em>Todas las fuentes</em> para ver el diagnóstico de independencia.
+          </div>`;
+      } else {
+        html += `
+          <div class="mt-3">
+            <h6 class="fw-bold text-secondary">Diagnóstico estadístico · Chi-cuadrado (χ²)</h6>
+            <div class="small text-muted mb-3">
+              Evalúa si el nivel de posgrado deseado depende de la fuente de financiamiento (recursos propios o beca), permitiendo determinar si las diferencias en la tabla responden a una relación real o únicamente al azar.
+            </div>
+            <div class="row g-3 mt-1">
+              <div class="col-md-3">
+                <div class="border rounded p-2 h-100">
+                  <div class="small text-muted">χ² calculado</div>
+                  <div class="fs-4 fw-bold">${Number(chi2.chiCuadrado || 0).toFixed(3)}</div>
+                </div>
+              </div>
+              <div class="col-md-3">
+                <div class="border rounded p-2 h-100">
+                  <div class="small text-muted">Grados de libertad (gl)</div>
+                  <div class="fs-4 fw-bold">${gl}</div>
+                </div>
+              </div>
+              <div class="col-md-3">
+                <div class="border rounded p-2 h-100">
+                  <div class="small text-muted">Valor p (p-value)</div>
+                  <div class="fs-4 fw-bold">${Number(chi2.valorP || 1).toFixed(3)}</div>
+                </div>
+              </div>
+              <div class="col-md-3">
+                <div class="border rounded p-2 h-100">
+                  <div class="small text-muted">Resultado de independencia</div>
+                  <div class="fw-bold ${chi2.independiente ? 'text-success' : 'text-danger'}">
+                    ${chi2.independiente ? 'No se rechaza H₀ (independiente)' : 'Se rechaza H₀ (dependiente)'}
+                  </div>
+                  <div class="small text-muted">Umbral: p < 0.05</div>
+                </div>
+              </div>
+            </div>
+            <div class="alert alert-light border mt-3 mb-0 small">
+              <strong>Interpretación:</strong> ${escapar(chi2.interpretacion || '')}
+            </div>
+          </div>`;
+      }
+
+      const cuerpo = document.getElementById(cuerpoId);
+      if (cuerpo) cuerpo.innerHTML = html;
     };
-    const conteoFilas = fin.conteoFilas || {};
-    const conteoCols = fin.conteoCols || {};
-    let totalN = 0; Object.values(conteoFilas).forEach(v => totalN += v); Object.values(conteoCols).forEach(v => totalN += v);
-    if (tieneDatos) {
-      totalN = 0; celdas.forEach(x => totalN += x.total);
-    }
+
+    pintar(fin || {});
+
+    document.getElementById('filtroFuenteFinanciamiento').addEventListener('change', async (e) => {
+      const fuente = e.target.value;
+      const cuerpo = document.getElementById(cuerpoId);
+      if (cuerpo) cuerpo.innerHTML = '<p class="small text-muted mb-0">Actualizando matriz filtrada…</p>';
+      const miVersion = ++versionMatriz;
+      try {
+        const url = '/api/reportes/formacion-financiamiento?fuente=' + encodeURIComponent(fuente);
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const json = await res.json();
+        if (miVersion !== versionMatriz) return;
+        pintar(json.financiamiento || {});
+      } catch (err) {
+        if (miVersion !== versionMatriz) return;
+        const cuerpoError = document.getElementById(cuerpoId);
+        if (cuerpoError) {
+          cuerpoError.innerHTML = '<div class="alert alert-danger small mb-0">No se pudo aplicar el filtro: '
+            + escapar(err.message) + '</div>';
+        }
+      }
+    });
+  }
+
+  function renderFinanciamientoComplementaria(cont, datosIniciales, filasFiltro, columnasFiltro) {
+    const cuerpoId = 'cuerpoCruceFormacionFinanciamiento';
+    const opcionesFormacion = [...new Set([...(filasFiltro || []), ...((datosIniciales && datosIniciales.filas) || [])])];
+    const opcionesFinanciamiento = [...new Set([
+      ...(columnasFiltro || []), ...((datosIniciales && datosIniciales.columnas) || [])
+    ])];
+    const estado = { formacion: 'Todas', financiamiento: 'Todas' };
+    let versionCruce = 0;
 
     cont.insertAdjacentHTML('beforeend', `
       <div class="col-12 mt-3">
         <div class="card border-0 shadow-sm">
           <div class="card-body">
-            <h6 class="fw-bold text-secondary">Mecanismos de financiamiento · Matriz de contingencia (Nivel × Fuente de financiamiento)</h6>
-            <div class="table-responsive mt-2">
-              <table class="table table-sm table-bordered text-center align-middle mb-0">
-                <thead class="table-light">
-                  <tr>
-                    <th>Nivel / Financiamiento</th>
-                    ${columnas.map(c => `<th>${escapar(c)}</th>`).join('') || '<th>(Sin columnas)</th>'}
-                    <th class="table-secondary">Total fila</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${filas.map(f => `
-                    <tr>
-                      <th class="text-start">${escapar(f)}</th>
-                      ${(columnas.length ? columnas.map(c => `<td>${valor(f,c)}</td>`).join('') : '<td>0</td>')}
-                      <td class="table-secondary fw-bold">${conteoFilas[f] || 0}</td>
-                    </tr>
-                  `).join('') || '<tr><td colspan="2" class="text-muted">Sin datos de filas</td></tr>'}
-                  <tr class="table-light">
-                    <th class="text-start">Total columna</th>
-                    ${(columnas.length ? columnas.map(c => `<td class="fw-bold">${conteoCols[c] || 0}</td>`).join('') : '')}
-                    <td class="table-secondary fw-bold">${totalN}</td>
-                  </tr>
-                </tbody>
-              </table>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <div>
+                <h6 class="fw-bold text-secondary mb-0">Formación complementaria · Financiamiento del emprendimiento</h6>
+                <div class="small text-muted">${escapar((datosIniciales && datosIniciales.preguntaFormacion) || 'Formación complementaria (opción única)')}</div>
+              </div>
+              <div class="d-flex flex-wrap align-items-center gap-3">
+                <div class="d-flex align-items-center gap-2">
+                  <label for="filtroFormacionComplementaria" class="small text-muted mb-0">Filtrar formación:</label>
+                  <select id="filtroFormacionComplementaria" class="form-select form-select-sm" style="width:auto;max-width:12rem;">
+                    <option value="Todas">Todas las opciones</option>
+                    ${opcionesFormacion.map(x => `<option value="${escapar(x)}">${escapar(x)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                  <label for="filtroFinanciamientoComplementaria" class="small text-muted mb-0">Filtrar financiamiento:</label>
+                  <select id="filtroFinanciamientoComplementaria" class="form-select form-select-sm" style="width:auto;max-width:18rem;">
+                    <option value="Todas">Todas las categorías</option>
+                    ${opcionesFinanciamiento.map(x => `<option value="${escapar(x)}">${escapar(x)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
             </div>
-            <div class="small text-muted mt-2">
-              ${tieneDatos
-                ? 'Matriz de contingencia observada. Las celdas muestran frecuencias absolutas para cada cruce.'
-                : 'Sin datos suficientes para construir la matriz (no existe pregunta de mecanismo de financiamiento en la encuesta actual).'}
-            </div>
+            <div id="${cuerpoId}"></div>
           </div>
         </div>
       </div>`);
 
-    // Tarjetas de diagnóstico χ² (Con validación de N > 0)
-    if (!tieneDatos || totalN === 0) {
-      cont.insertAdjacentHTML('beforeend', `
-        <div class="col-12 mt-3">
-          <div class="card border-0 shadow-sm">
-            <div class="card-body">
-              <h6 class="fw-bold text-secondary">Diagnóstico estadístico · Chi-cuadrado (χ²)</h6>
-              <div class="alert alert-warning border mt-2 mb-0 small">
-                <strong>Sin datos:</strong> No existen respuestas suficientes registradas para ejecutar la prueba de independencia Chi-cuadrado (N = 0).
-              </div>
-            </div>
-          </div>
-        </div>`);
-    } else {
-      cont.insertAdjacentHTML('beforeend', `
-        <div class="col-12 mt-3">
-          <div class="card border-0 shadow-sm">
-            <div class="card-body">
-              <h6 class="fw-bold text-secondary">Diagnóstico estadístico · Chi-cuadrado (χ²)</h6>
-              <div class="small text-muted mb-3">
-                Evalua si el nivel de posgrado deseado depende de la fuente de financiamiento (recursos propios o beca), permitiendo determinar si las diferencias en la tabla responden a una relación real o únicamente al azar.
-              </div>
-              <div class="row g-3 mt-1">
-                <div class="col-md-3">
-                  <div class="border rounded p-2 h-100">
-                    <div class="small text-muted">χ² calculado</div>
-                    <div class="fs-4 fw-bold">${Number(chi2.chiCuadrado || 0).toFixed(3)}</div>
-                  </div>
-                </div>
-                <div class="col-md-3">
-                  <div class="border rounded p-2 h-100">
-                    <div class="small text-muted">Grados de libertad (gl)</div>
-                    <div class="fs-4 fw-bold">${chi2.gradosLibertad ?? 0}</div>
-                  </div>
-                </div>
-                <div class="col-md-3">
-                  <div class="border rounded p-2 h-100">
-                    <div class="small text-muted">Valor p (p-value)</div>
-                    <div class="fs-4 fw-bold">${Number(chi2.valorP ?? 1).toFixed(3)}</div>
-                  </div>
-                </div>
-                <div class="col-md-3">
-                  <div class="border rounded p-2 h-100">
-                    <div class="small text-muted">Resultado de independencia</div>
-                    <div class="fw-bold ${chi2.independiente ? 'text-success' : 'text-danger'}">
-                      ${chi2.independiente ? 'No se rechaza H₀ (independiente)' : 'Se rechaza H₀ (dependiente)'}
-                    </div>
-                    <div class="small text-muted">Umbral: p < 0.05</div>
-                  </div>
-                </div>
-              </div>
-              <div class="alert alert-light border mt-3 mb-0 small">
-                <strong>Interpretación:</strong> ${escapar(chi2.interpretacion || '')}
-              </div>
-            </div>
-          </div>
-        </div>`);
-    }
+    const pintar = (datos) => {
+      const filas = datos.filas || [];
+      const columnas = datos.columnas || [];
+      const celdas = datos.celdas || [];
+      const totalN = datos.totalN ?? celdas.reduce((s, x) => s + (x.total || 0), 0);
+      const conteoFilas = datos.conteoFilas || {};
+      const conteoCols = datos.conteoCols || {};
+      const valor = (f, c) => {
+        const cel = celdas.find(x => x.valorX === f && x.valorY === c);
+        return cel ? cel.total : 0;
+      };
+      const cuerpo = document.getElementById(cuerpoId);
+      if (!cuerpo) return;
+
+      cuerpo.innerHTML = `
+        <div class="table-responsive mt-2">
+          <table class="table table-sm table-bordered text-center align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Formación complementaria / Financiamiento</th>
+                ${columnas.map(c => `<th>${escapar(c)}</th>`).join('') || '<th>(Sin columnas)</th>'}
+                <th class="table-secondary">Total fila</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filas.map(f => `
+                <tr>
+                  <th class="text-start">${escapar(f)}</th>
+                  ${columnas.map(c => `<td>${valor(f, c)}</td>`).join('')}
+                  <td class="table-secondary fw-bold">${conteoFilas[f] || 0}</td>
+                </tr>
+              `).join('') || '<tr><td colspan="2" class="text-muted">Sin datos de filas</td></tr>'}
+              <tr class="table-light">
+                <th class="text-start">Total columna</th>
+                ${columnas.map(c => `<td class="fw-bold">${conteoCols[c] || 0}</td>`).join('')}
+                <td class="table-secondary fw-bold">${totalN}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="small text-muted mt-2">
+          ${totalN > 0
+            ? `Frecuencias absolutas. Filtros: formación = ${escapar(datos.filtroFormacion || 'Todas')}; financiamiento = ${escapar(datos.filtroFinanciamiento || 'Todas')}.`
+            : 'Sin datos suficientes para el cruce con los filtros seleccionados.'}
+        </div>`;
+    };
+
+    pintar(datosIniciales || {});
+
+    const actualizar = async () => {
+      const cuerpo = document.getElementById(cuerpoId);
+      if (cuerpo) cuerpo.innerHTML = '<p class="small text-muted mb-0">Actualizando cruce filtrado…</p>';
+      const miVersion = ++versionCruce;
+      try {
+        const params = new URLSearchParams({
+          formacion: estado.formacion,
+          financiamiento: estado.financiamiento
+        });
+        const res = await fetch('/api/reportes/formacion-financiamiento?' + params.toString());
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const json = await res.json();
+        if (miVersion !== versionCruce) return;
+        pintar(json.financiamientoComplementaria || {});
+      } catch (err) {
+        if (miVersion !== versionCruce) return;
+        const cuerpoError = document.getElementById(cuerpoId);
+        if (cuerpoError) {
+          cuerpoError.innerHTML = '<div class="alert alert-danger small mb-0">No se pudo aplicar el filtro: '
+            + escapar(err.message) + '</div>';
+        }
+      }
+    };
+
+    document.getElementById('filtroFormacionComplementaria').addEventListener('change', (e) => {
+      estado.formacion = e.target.value;
+      actualizar();
+    });
+    document.getElementById('filtroFinanciamientoComplementaria').addEventListener('change', (e) => {
+      estado.financiamiento = e.target.value;
+      actualizar();
+    });
   }
 
   function renderResumen(cont, d) {
