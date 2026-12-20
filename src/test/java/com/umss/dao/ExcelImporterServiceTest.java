@@ -110,14 +110,64 @@ class ExcelImporterServiceTest {
             }
             for (int f = 1; f <= filas; f++) {
                 Row row = sheet.createRow(f);
-                row.createCell(0).setCellValue(MARCA + UUID.randomUUID());
-                for (int c = 1; c < columnas; c++) {
-                    row.createCell(c).setCellValue("valor-" + f + "-" + c + "-" + UUID.randomUUID());
+                for (int c = 0; c < columnas; c++) {
+                    row.createCell(c).setCellValue(valorValidoPara(preguntas.get(c), f, c));
                 }
             }
             wb.write(out);
             return out.toByteArray();
         }
+    }
+
+    private static String valorValidoPara(Pregunta pregunta, int fila, int col) {
+        String texto = pregunta.getTextoPregunta() == null ? "" : pregunta.getTextoPregunta().toLowerCase();
+        String opcionesRaw = pregunta.getOpciones();
+        java.util.List<String> opciones = parseOpcionesTest(opcionesRaw);
+
+        if (!opciones.isEmpty()) {
+            // Devolver una opción válida. Variar por fila para evitar que la deduplicación colapse filas.
+            int idx = (fila - 1 + col) % opciones.size();
+            return opciones.get(idx);
+        }
+
+        // Texto abierto: incluir marca en la primera columna abierta para limpieza.
+        if (texto.contains("correo") || texto.contains("email")) {
+            return "test.import." + fila + "." + col + "." + UUID.randomUUID().toString().substring(0, 8) + "@ejemplo.com";
+        }
+        if (texto.contains("telefono") || texto.contains("celular") || texto.contains("whatas")) {
+            // variar por fila para que las filas no sean idénticas
+            return String.valueOf(70000000 + (fila * 10) + col);
+        }
+        if (texto.contains("linkedin") || texto.contains("link")) {
+            return "https://example.com/" + UUID.randomUUID().toString().substring(0, 8);
+        }
+        if (col == 0) {
+            return MARCA + UUID.randomUUID();
+        }
+        return MARCA + "valor-" + fila + "-" + col + "-" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    private static java.util.List<String> parseOpcionesTest(String raw) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (raw == null) return out;
+        String s = raw.trim();
+        if (s.isEmpty() || "null".equalsIgnoreCase(s) || "[]".equals(s)) return out;
+        if (s.startsWith("[")) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"((?:\\\\.|[^\"\\\\])*)\"").matcher(s);
+            while (m.find()) {
+                String val = m.group(1).replace("\\\"", "\"").trim();
+                if (!val.isEmpty()) out.add(val);
+            }
+            if (!out.isEmpty()) return out;
+            s = s.substring(1, s.length() - 1);
+        }
+        for (String part : s.split("\\s*(?:;|\\||,(?![^\\(]*\\)))\\s*")) {
+            String p = part.trim();
+            if (p.startsWith("\"") && p.endsWith("\"") && p.length() >= 2) p = p.substring(1, p.length() - 1);
+            p = p.trim();
+            if (!p.isEmpty() && !"null".equalsIgnoreCase(p)) out.add(p);
+        }
+        return out;
     }
 
     private static void limpiarDatosDePrueba() {

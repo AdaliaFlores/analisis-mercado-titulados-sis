@@ -74,6 +74,7 @@ public class EncuestaController {
     private static void ejecutarImportacion(Context ctx, int encuestaPorDefecto) {
         UploadedFile file = ctx.uploadedFile("archivoExcel");
         int encuestaId = ctx.queryParamAsClass("encuesta_id", Integer.class).getOrDefault(encuestaPorDefecto);
+        ctx.contentType("application/json; charset=utf-8");
 
         if (file == null) {
             ctx.status(400).json(Map.of("status", "error", "mensaje", "No se adjuntó ningún archivo."));
@@ -84,19 +85,26 @@ public class EncuestaController {
             ExcelImporterService service = new ExcelImporterService();
             ExcelImporterService.Resultado r = service.importar(file.content(), encuestaId, conn);
 
-            boolean soloDuplicados = r.encuestas == 0 && r.duplicadas > 0;
+            boolean soloDuplicados = r.encuestas == 0 && r.duplicadas > 0 && r.rechazadas == 0;
+            boolean conRechazos = r.rechazadas > 0;
             String mensaje = soloDuplicados
                     ? "No se insertaron datos nuevos: " + r.duplicadas
                       + " fila(s) ya existían en la base de datos (archivo duplicado)."
                     : "Importación completada: " + r.mensaje();
 
-            ctx.json(Map.of(
-                "status", soloDuplicados ? "warning" : "success",
-                "mensaje", mensaje,
-                "encuestas", r.encuestas,
-                "respuestas", r.respuestas,
-                "duplicadas", r.duplicadas
-            ));
+            String status = "success";
+            if (soloDuplicados || conRechazos) status = "warning";
+            if (r.encuestas == 0 && r.rechazadas > 0) status = "warning";
+
+            java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+            payload.put("status", status);
+            payload.put("mensaje", mensaje);
+            payload.put("encuestas", r.encuestas);
+            payload.put("respuestas", r.respuestas);
+            payload.put("duplicadas", r.duplicadas);
+            payload.put("rechazadas", r.rechazadas);
+            payload.put("detallesRechazo", r.detallesRechazo);
+            ctx.json(payload);
         } catch (IllegalArgumentException e) {
             ctx.status(400).json(Map.of(
                 "status", "error",
