@@ -13,6 +13,7 @@ import com.umss.model.RespuestaDTO;
 
 import java.sql.*;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import com.umss.model.ConteoPalabra;
@@ -680,27 +681,53 @@ public class EncuestaDAO {
     }
 
     /** Tabla de contingencia: Nivel/Tipo de posgrado × Fuente de financiamiento.
-     *  Calcula Chi-cuadrado, gl, valor p e interpretación con diagnóstico de la Regla de Cochran. */
+     *  Calcula Chi-cuadrado, gl, valor p e interpretación con diagnóstico de la Regla de Cochran.
+     *  Usa todas las fuentes de financiamiento registradas. */
     public static Map<String, Object> tablaFinanciamiento() throws SQLException {
+        return tablaFinanciamiento(null);
+    }
+
+    /** Variante filtrable por categorías de fuente de financiamiento (pregunta 6).
+     *  Si {@code fuentes} es null o vacío, conserva el comportamiento original. */
+    public static Map<String, Object> tablaFinanciamiento(Collection<String> fuentes) throws SQLException {
         Map<String, Object> out = new LinkedHashMap<>();
+
+        List<String> filtroFuentes = new ArrayList<>();
+        if (fuentes != null) {
+            LinkedHashSet<String> vistas = new LinkedHashSet<>();
+            for (String fuente : fuentes) {
+                if (fuente != null && !fuente.trim().isEmpty()) vistas.add(fuente.trim());
+            }
+            filtroFuentes.addAll(vistas);
+        }
 
         // Pares (nivel, financiamiento) enlazados por envío
         String sql = "SELECT TRIM(a.respuesta) AS nivel, TRIM(b.respuesta) AS financiamiento "
                    + "FROM respuestas a JOIN respuestas b ON " + claveEnvio("b") + " = " + claveEnvio("a") + " "
                    + "WHERE a.pregunta_id = 4 AND b.pregunta_id = 6 "
                    + "AND COALESCE(TRIM(a.respuesta),'') <> '' AND COALESCE(TRIM(b.respuesta),'') <> ''";
+        if (!filtroFuentes.isEmpty()) {
+            sql += " AND TRIM(b.respuesta) IN ("
+                 + String.join(",", java.util.Collections.nCopies(filtroFuentes.size(), "?")) + ")";
+        }
+
         List<String[]> pares = new ArrayList<>();
         try (Connection conn = Database.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql);
-             ResultSet rs = stmt.executeQuery()) {
-            while (rs.next()) {
-                pares.add(new String[]{rs.getString("nivel"), rs.getString("financiamiento")});
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            for (int i = 0; i < filtroFuentes.size(); i++) {
+                stmt.setString(i + 1, filtroFuentes.get(i));
+            }
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    pares.add(new String[]{rs.getString("nivel"), rs.getString("financiamiento")});
+                }
             }
         }
 
-        // Filas y columnas únicas
+        // Filas y columnas únicas. Con filtro, las fuentes solicitadas se mantienen
+        // aunque no tengan respuestas, para que la matriz no cambie de ancho.
         LinkedHashSet<String> filasSet = new LinkedHashSet<>();
-        LinkedHashSet<String> colsSet = new LinkedHashSet<>();
+        LinkedHashSet<String> colsSet = new LinkedHashSet<>(filtroFuentes);
         for (String[] p : pares) {
             if (p[0] != null && !p[0].isBlank()) filasSet.add(p[0].trim());
             if (p[1] != null && !p[1].isBlank()) colsSet.add(p[1].trim());
@@ -828,6 +855,146 @@ public class EncuestaDAO {
         out.put("chi2", rchi);
         return out;
     }
+
+    /** Cruce: formación complementaria (P3) × fuente de financiamiento del emprendimiento (P32).
+     *  Usa todas las opciones de formación complementaria registradas. */
+    public static Map<String, Object> tablaFormacionComplementariaFinanciamiento() throws SQLException {
+        return tablaFormacionComplementariaFinanciamiento(null, null);
+    }
+
+    /** Variante filtrable por formación complementaria (P3). */
+    public static Map<String, Object> tablaFormacionComplementariaFinanciamiento(
+            Collection<String> formaciones) throws SQLException {
+        return tablaFormacionComplementariaFinanciamiento(formaciones, null);
+    }
+
+    /** Variante filtrable por formación complementaria (P3) y/o financiamiento (P32). */
+    public static Map<String, Object> tablaFormacionComplementariaFinanciamiento(
+            Collection<String> formaciones, Collection<String> financiamientos) throws SQLException {
+        Map<String, Object> out = new LinkedHashMap<>();
+
+        final List<String> columnas = List.of(
+                "Si, mediante préstamos bancarios",
+                "Si, mediante inversores",
+                "No, financiamiento propio");
+        final List<String> filasPosibles = List.of("Sí", "No");
+
+        String filtroFormacion = null;
+        if (formaciones != null) {
+            for (String valor : formaciones) {
+                String canon = canonFormacionComplementaria(valor);
+                if (canon != null) {
+                    filtroFormacion = canon;
+                    break;
+                }
+            }
+        }
+
+        LinkedHashSet<String> filtroFinanciamiento = new LinkedHashSet<>();
+        if (financiamientos != null) {
+            for (String valor : financiamientos) {
+                String canon = canonFinanciamientoEmprendimiento(valor);
+                if (canon != null) filtroFinanciamiento.add(canon);
+            }
+        }
+
+        String sql = "SELECT TRIM(a.respuesta) AS formacion, TRIM(b.respuesta) AS financiamiento "
+                   + "FROM respuestas a JOIN respuestas b ON " + claveEnvio("b") + " = " + claveEnvio("a") + " "
+                   + "WHERE a.pregunta_id = 3 AND b.pregunta_id = 32 "
+                   + "AND COALESCE(TRIM(a.respuesta),'') <> '' AND COALESCE(TRIM(b.respuesta),'') <> ''";
+
+        List<String[]> pares = new ArrayList<>();
+        try (Connection conn = Database.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql);
+             ResultSet rs = stmt.executeQuery()) {
+            while (rs.next()) {
+                pares.add(new String[]{rs.getString("formacion"), rs.getString("financiamiento")});
+            }
+        }
+
+        Map<String, Integer> O = new LinkedHashMap<>();
+        for (String f : filasPosibles) {
+            for (String c : columnas) {
+                O.put(f + "||" + c, 0);
+            }
+        }
+        for (String[] p : pares) {
+            String f = canonFormacionComplementaria(p[0]);
+            String c = canonFinanciamientoEmprendimiento(p[1]);
+            if (f == null || c == null) continue;
+            if (filtroFormacion != null && !filtroFormacion.equals(f)) continue;
+            if (!filtroFinanciamiento.isEmpty() && !filtroFinanciamiento.contains(c)) continue;
+            String key = f + "||" + c;
+            O.put(key, O.getOrDefault(key, 0) + 1);
+        }
+
+        List<String> filas = new ArrayList<>();
+        for (String f : filasPosibles) {
+            if (filtroFormacion == null || filtroFormacion.equals(f)) filas.add(f);
+        }
+        List<String> cols = new ArrayList<>();
+        for (String c : columnas) {
+            if (filtroFinanciamiento.isEmpty() || filtroFinanciamiento.contains(c)) cols.add(c);
+        }
+
+        ArrayList<CeldaCruce> celdas = new ArrayList<>();
+        LinkedHashMap<String, Integer> conteoFilas = new LinkedHashMap<>();
+        LinkedHashMap<String, Integer> conteoCols = new LinkedHashMap<>();
+        int totalN = 0;
+        for (String c : cols) conteoCols.put(c, 0);
+        for (String f : filas) {
+            int totalFila = 0;
+            for (String c : cols) {
+                int v = O.getOrDefault(f + "||" + c, 0);
+                CeldaCruce cc = new CeldaCruce();
+                cc.setValorX(f);
+                cc.setValorY(c);
+                cc.setTotal(v);
+                celdas.add(cc);
+                totalFila += v;
+                conteoCols.put(c, conteoCols.get(c) + v);
+            }
+            conteoFilas.put(f, totalFila);
+            totalN += totalFila;
+        }
+
+        out.put("filas", filas);
+        out.put("columnas", cols);
+        out.put("filasFiltro", filasPosibles);
+        out.put("columnasFiltro", columnas);
+        out.put("conteoFilas", conteoFilas);
+        out.put("conteoCols", conteoCols);
+        out.put("celdas", celdas);
+        out.put("totalN", totalN);
+        out.put("tieneDatos", totalN > 0 && !filas.isEmpty() && !cols.isEmpty());
+        out.put("filtroFormacion", filtroFormacion == null ? "Todas" : filtroFormacion);
+        out.put("filtroFinanciamiento", filtroFinanciamiento.isEmpty()
+                ? "Todas" : String.join(", ", filtroFinanciamiento));
+        out.put("preguntaFormacion",
+                "Posterior a sus estudios de pregrado en Ingeniería en Sistemas, ¿Ha realizado o se encuentra "
+              + "realizando algún programa de formación complementaria? (Opción única)");
+        return out;
+    }
+
+    private static String canonFormacionComplementaria(String valor) {
+        String n = normalizar(valor);
+        if (n.isEmpty()) return null;
+        if (n.startsWith("si")) return "Sí";
+        if (n.startsWith("no")) return "No";
+        return null;
+    }
+
+    private static String canonFinanciamientoEmprendimiento(String valor) {
+        String n = normalizar(valor);
+        if (n.isEmpty()) return null;
+        if (n.contains("inversor")) return "Si, mediante inversores";
+        if (n.contains("prestamo") || n.contains("banco") || n.contains("bancari")) {
+            return "Si, mediante préstamos bancarios";
+        }
+        if (n.contains("propio") || n.startsWith("no")) return "No, financiamiento propio";
+        return null;
+    }
+
     /**
      * Cruce de 2 variables (HU 2): Nivel de Posgrado × Organización
      */

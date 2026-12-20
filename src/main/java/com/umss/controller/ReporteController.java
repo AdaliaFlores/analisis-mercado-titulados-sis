@@ -147,9 +147,40 @@ public class ReporteController {
             r.put("nivelesFormacion", EncuestaDAO.nivelesFormacionDeseados());
             r.put("cruceNivelOrg", EncuestaDAO.cruceNivelOrganizacion(10));
             r.put("cruceAreaNivel", EncuestaDAO.cruceAreaNivel());
-            // Financiamiento
-            Map<String, Object> fin = EncuestaDAO.tablaFinanciamiento();
+            // Financiamiento: filtro opcional por categoría de fuente (?fuente=...)
+            String fuenteParam = ctx.queryParam("fuente");
+            String fuente = fuenteParam == null ? "" : fuenteParam.trim();
+            boolean todasLasFuentes = fuente.isEmpty()
+                    || "Todas".equalsIgnoreCase(fuente)
+                    || "__TODAS__".equalsIgnoreCase(fuente);
+            List<String> filtroFuentes = todasLasFuentes ? null : List.of(fuente);
+            Map<String, Object> fin = EncuestaDAO.tablaFinanciamiento(filtroFuentes);
+            fin.put("filtroFuente", todasLasFuentes ? "Todas" : fuente);
             r.put("financiamiento", fin);
+
+            // Cruce P3 × P32: filtros opcionales por formación (?formacion=...)
+            // y por categoría de financiamiento del emprendimiento (?financiamiento=...)
+            String formacionParam = ctx.queryParam("formacion");
+            String formacion = formacionParam == null ? "" : formacionParam.trim();
+            boolean todasLasFormaciones = formacion.isEmpty()
+                    || "Todas".equalsIgnoreCase(formacion)
+                    || "Todas las opciones".equalsIgnoreCase(formacion)
+                    || "__TODAS__".equalsIgnoreCase(formacion);
+            List<String> filtroFormaciones = todasLasFormaciones ? null : List.of(formacion);
+
+            String financiamientoParam = ctx.queryParam("financiamiento");
+            String financiamiento = financiamientoParam == null ? "" : financiamientoParam.trim();
+            boolean todosLosFinanciamientos = financiamiento.isEmpty()
+                    || "Todas".equalsIgnoreCase(financiamiento)
+                    || "Todas las categorías".equalsIgnoreCase(financiamiento)
+                    || "__TODAS__".equalsIgnoreCase(financiamiento);
+            List<String> filtroFinanciamientos = todosLosFinanciamientos ? null : List.of(financiamiento);
+
+            Map<String, Object> finComp = EncuestaDAO.tablaFormacionComplementariaFinanciamiento(
+                    filtroFormaciones, filtroFinanciamientos);
+            finComp.put("filtroFormacion", todasLasFormaciones ? "Todas" : formacion);
+            finComp.put("filtroFinanciamiento", todosLosFinanciamientos ? "Todas" : financiamiento);
+            r.put("financiamientoComplementaria", finComp);
 
             ctx.json(r);
         } catch (Exception e) {
