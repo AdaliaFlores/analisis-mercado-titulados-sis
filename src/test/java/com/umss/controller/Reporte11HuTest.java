@@ -51,10 +51,19 @@ class ReporteHu11Test {
         assertEquals(139, rAgrupada.n(), "El total válido de registros cruzados debe ser 139");
     }
 
-    @Test
+       @Test
     @DisplayName("CP-03 - Caja Blanca / DAO: Promedio salarial por ubicación geográfica")
     void cp03CajaBlancaPromedioSalarial() throws Exception {
-        ResultadoPromedio promedio = AnalisisDAO.promedioPorGrupo(param1, param2, true, filtroEnvio);
+        FiltroEnvio sinFiltro = new FiltroEnvio();
+        int idPreguntaUbicacion = 19; // Reemplaza con el ID real de ubicación
+        int idPreguntaSalario = 20;   // Reemplaza con el ID real de salario
+
+        ResultadoPromedio promedio = AnalisisDAO.promedioPorGrupo(
+                idPreguntaUbicacion, 
+                idPreguntaSalario, 
+                true, 
+                sinFiltro
+        );
 
         assertNotNull(promedio, "Debe devolver un resultado de promedio salarial");
     }
