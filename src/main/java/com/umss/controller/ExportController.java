@@ -198,7 +198,6 @@ public class ExportController {
         }
     }
 
-    /** Gráfico de radar (telaraña) para el análisis de brechas. */
     private static byte[] chartRadar(String titulo, List<String> cats, List<String> seriesNames, List<List<Double>> seriesVals) {
         DefaultCategoryDataset ds = new DefaultCategoryDataset();
         for (int s = 0; s < seriesNames.size(); s++) {
@@ -234,7 +233,6 @@ public class ExportController {
         drawing.createPicture(anchor, idx);
     }
 
-    /** Genera todas las imágenes de gráficos del reporte como bloques HTML (para PDF). */
     private static String htmlChart(String titulo, byte[] png) {
         if (png == null || png.length == 0) return "";
         String b64 = Base64.getEncoder().encodeToString(png);
@@ -612,11 +610,11 @@ public class ExportController {
                     sb.append("\r\n");
 
                     // Promedio salario por departamento
-                    appendPromedioCsv(sb, AnalisisDAO.promedioPorGrupo(U_SALARIO, U_DEPTO, new FiltroEnvio()),
+                    appendPromedioCsv(sb, AnalisisDAO.promedioPorGrupo(U_DEPTO, U_SALARIO, false, new FiltroEnvio()),
                             "=== SALARIO PROMEDIO MENSUAL POR DEPARTAMENTO (p27 × p19) ===");
 
                     // Promedio pertinencia por cargo
-                    appendPromedioCsv(sb, AnalisisDAO.promedioPorGrupo(U_PERT, U_CARGO, new FiltroEnvio()),
+                    appendPromedioCsv(sb, AnalisisDAO.promedioPorGrupo(U_PERT, U_CARGO, false, new FiltroEnvio()),
                             "=== PERTINENCIA PROMEDIO POR CARGO (p24 × p22) ===");
 
                     // Cruces con χ²
@@ -1904,10 +1902,10 @@ public class ExportController {
                     // Promedios
                     rowIdx = addPromedioExcel(sh, rowIdx, headerStyle,
                             "SALARIO PROMEDIO MENSUAL POR DEPARTAMENTO (p27 × p19)",
-                            AnalisisDAO.promedioPorGrupo(U_SALARIO, U_DEPTO, new FiltroEnvio())) + 1;
+                            AnalisisDAO.promedioPorGrupo(U_SALARIO, U_DEPTO, false, new FiltroEnvio()));
                     rowIdx = addPromedioExcel(sh, rowIdx, headerStyle,
                             "PERTINENCIA PROMEDIO POR CARGO (p24 × p22)",
-                            AnalisisDAO.promedioPorGrupo(U_PERT, U_CARGO, new FiltroEnvio())) + 1;
+                            AnalisisDAO.promedioPorGrupo(U_PERT, U_CARGO, false, new FiltroEnvio())) + 1;
 
                     // Cruces χ²
                     rowIdx = addChiExcel(sh, rowIdx, headerStyle,
@@ -3038,10 +3036,10 @@ public class ExportController {
                     sb.append("</table>");
 
                     sb.append("<h3>Salario promedio mensual por departamento (p27 × p19)</h3>");
-                    htmlPromedio(sb, AnalisisDAO.promedioPorGrupo(U_SALARIO, U_DEPTO, new FiltroEnvio()));
+                    htmlPromedio(sb, AnalisisDAO.promedioPorGrupo(U_SALARIO, U_DEPTO, false, new FiltroEnvio()));
 
                     sb.append("<h3>Pertinencia promedio por cargo (p24 × p22)</h3>");
-                    htmlPromedio(sb, AnalisisDAO.promedioPorGrupo(U_PERT, U_CARGO, new FiltroEnvio()));
+                    htmlPromedio(sb, AnalisisDAO.promedioPorGrupo(U_PERT, U_CARGO, false, new FiltroEnvio()));
 
                     sb.append("<h3>Cruce: Ubicación (p19) × Nivel salarial (p27)</h3>");
                     htmlChi(sb, chi2auto(U_DEPTO, U_SALARIO));
@@ -3059,7 +3057,7 @@ public class ExportController {
                     .append(htmlChart("¿Dónde trabajan los titulados? (p19)", chartBar("", "Departamento", "Titulados", catsD, valsD, "Titulados")))
                     .append("</div>");
 
-                    ResultadoPromedio salH = AnalisisDAO.promedioPorGrupo(U_SALARIO, U_DEPTO, new FiltroEnvio());
+                    ResultadoPromedio salH = AnalisisDAO.promedioPorGrupo(U_SALARIO, U_DEPTO, false, new FiltroEnvio());
                     List<String> catsS = new ArrayList<>(); List<Double> valsS = new ArrayList<>();
                     for (ResumenGrupo g : salH.grupos()) { 
                         if (!"GENERAL".equalsIgnoreCase(g.grupo())) {
@@ -3071,7 +3069,7 @@ public class ExportController {
                     .append(htmlChart("Salario promedio mensual por departamento (Bs.)", chartBar("", "Departamento", "Media (Bs.)", catsS, valsS, "Media")))
                     .append("</div>");
 
-                    ResultadoPromedio pertH = AnalisisDAO.promedioPorGrupo(U_PERT, U_CARGO, new FiltroEnvio());
+                    ResultadoPromedio pertH = AnalisisDAO.promedioPorGrupo(U_PERT, U_CARGO, false, new FiltroEnvio());
                     List<String> catsP = new ArrayList<>(); List<Double> valsP = new ArrayList<>();
                     for (ResumenGrupo g : pertH.grupos()) { 
                         if (!"GENERAL".equalsIgnoreCase(g.grupo())) {
