@@ -54,9 +54,7 @@ class ReporteHu11Test {
     @Test
     @DisplayName("CP-03 - Caja Blanca / DAO: Promedio salarial por ubicación geográfica")
     void cp03CajaBlancaPromedioSalarial() throws Exception {
-        ResultadoPromedio promedio = AnalisisDAO.promedioPorGrupo(
-                27, 19, new FiltroEnvio()
-        );
+        ResultadoPromedio promedio = AnalisisDAO.promedioPorGrupo(param1, param2, true, filtroEnvio);
 
         assertNotNull(promedio, "Debe devolver un resultado de promedio salarial");
     }
