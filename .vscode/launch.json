@@ -6,6 +6,13 @@
             "name": "App",
             "request": "launch",
             "mainClass": "com.umss.App",
+            "projectName": "encuestas-web"
+        },
+        {
+            "type": "java",
+            "name": "App",
+            "request": "launch",
+            "mainClass": "com.umss.App",
             "projectName": "com.umss-encuestas-web",
             "envFile": "${workspaceFolder}/.env"
         },

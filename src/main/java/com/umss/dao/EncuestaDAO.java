@@ -17,7 +17,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import com.umss.model.ConteoPalabra;
-import java.text.Normalizer;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 
@@ -562,6 +561,162 @@ public class EncuestaDAO {
         // Ordenar de mayor a menor empleabilidad
         resultado.sort((a, b) -> Double.compare(b.getEmpleabilidad(), a.getEmpleabilidad()));
         return resultado;
+    }
+    
+    /** Cruce categórico genérico con filtros, chi-cuadrado y promedio de frecuencias por grupo. */
+    public static Map<String, Object> tablaCruceCategorico(
+            int preguntaX, int preguntaY,
+            Collection<String> filtrosX, Collection<String> filtrosY) throws SQLException {
+        Map<String, Object> out = new LinkedHashMap<>();
+
+        LinkedHashSet<String> permitidosX = new LinkedHashSet<>();
+        if (filtrosX != null) {
+            for (String valor : filtrosX) {
+                if (valor != null && !valor.trim().isEmpty()) permitidosX.add(valor.trim());
+            }
+        }
+        LinkedHashSet<String> permitidosY = new LinkedHashSet<>();
+        if (filtrosY != null) {
+            for (String valor : filtrosY) {
+                if (valor != null && !valor.trim().isEmpty()) permitidosY.add(valor.trim());
+            }
+        }
+
+        List<String> categoriasX = new ArrayList<>();
+        List<String> categoriasY = new ArrayList<>();
+        Map<String, Integer> observadas = new LinkedHashMap<>();
+
+        String sql = "SELECT TRIM(a.respuesta) AS x, TRIM(b.respuesta) AS y "
+                   + "FROM respuestas a JOIN respuestas b ON "
+                   + claveEnvio("b") + " = " + claveEnvio("a") + " "
+                   + "WHERE a.pregunta_id = ? AND b.pregunta_id = ? "
+                   + "AND COALESCE(TRIM(a.respuesta),'') <> '' "
+                   + "AND COALESCE(TRIM(b.respuesta),'') <> ''";
+
+        try (Connection conn = Database.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, preguntaX);
+            stmt.setInt(2, preguntaY);
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    String x = rs.getString("x");
+                    String y = rs.getString("y");
+                    if (!categoriasX.contains(x)) categoriasX.add(x);
+                    if (!categoriasY.contains(y)) categoriasY.add(y);
+                    if (!permitidosX.isEmpty() && !permitidosX.contains(x)) continue;
+                    if (!permitidosY.isEmpty() && !permitidosY.contains(y)) continue;
+                    observadas.merge(x + "||" + y, 1, Integer::sum);
+                }
+            }
+        }
+
+        List<String> filas = new ArrayList<>();
+        for (String x : categoriasX) {
+            if (permitidosX.isEmpty() || permitidosX.contains(x)) filas.add(x);
+        }
+        List<String> columnas = new ArrayList<>();
+        for (String y : categoriasY) {
+            if (permitidosY.isEmpty() || permitidosY.contains(y)) columnas.add(y);
+        }
+
+        Map<String, Integer> totalesFilas = new LinkedHashMap<>();
+        Map<String, Integer> totalesCols = new LinkedHashMap<>();
+        for (String fila : filas) totalesFilas.put(fila, 0);
+        for (String col : columnas) totalesCols.put(col, 0);
+
+        List<Map<String, Object>> celdas = new ArrayList<>();
+        for (String fila : filas) {
+            for (String col : columnas) {
+                int valor = observadas.getOrDefault(fila + "||" + col, 0);
+
+                Map<String, Object> celda = new LinkedHashMap<>();
+                celda.put("valorX", fila);
+                celda.put("valorY", col);
+                celda.put("total", valor);
+                celdas.add(celda);
+
+                totalesFilas.merge(fila, valor, Integer::sum);
+                totalesCols.merge(col, valor, Integer::sum);
+            }
+        }
+
+        double n = 0.0;
+        for (int v : totalesFilas.values()) n += v;
+
+        ResultadoChi2 rchi = new ResultadoChi2();
+        int gl = Math.max(0, (filas.size() - 1) * (columnas.size() - 1));
+        rchi.setGradosLibertad(gl);
+
+        if (n == 0 || filas.size() < 2 || columnas.size() < 2) {
+            rchi.setChiCuadrado(0.0);
+            rchi.setValorP(1.0);
+            rchi.setIndependiente(true);
+            rchi.setInterpretacion("Sin datos suficientes para aplicar la prueba chi-cuadrada "
+                    + "(N = " + (int) n + " o menos de dos categorías por eje).");
+        } else {
+            double chi2 = 0.0;
+            int esperadasBajas = 0;
+            int totalEsperadas = filas.size() * columnas.size();
+            for (String fila : filas) {
+                for (String col : columnas) {
+                    double esperada = (totalesFilas.get(fila) * (double) totalesCols.get(col)) / n;
+                    if (esperada < 5) esperadasBajas++;
+                    if (esperada > 0) {
+                        double observada = observadas.getOrDefault(fila + "||" + col, 0);
+                        chi2 += Math.pow(observada - esperada, 2) / esperada;
+                    }
+                }
+            }
+            double p = chi2PValue(chi2, gl);
+            rchi.setChiCuadrado(Math.round(chi2 * 1000.0) / 1000.0);
+            rchi.setValorP(p);
+            rchi.setIndependiente(p >= 0.05);
+            String interpretacion = interpretarChi2(chi2, gl, p);
+            if (esperadasBajas > totalEsperadas * 0.20) {
+                interpretacion += " Advertencia: " + esperadasBajas + " de "
+                        + totalEsperadas + " frecuencias esperadas son menores a 5.";
+            }
+            rchi.setInterpretacion(interpretacion);
+        }
+
+        Map<String, Object> promedios = new LinkedHashMap<>();
+        List<Map<String, Object>> porFila = new ArrayList<>();
+        for (String fila : filas) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("grupo", fila);
+            item.put("total", totalesFilas.get(fila));
+            item.put("categorias", columnas.size());
+            item.put("promedio", columnas.isEmpty()
+                    ? 0.0 : Math.round((totalesFilas.get(fila) / (double) columnas.size()) * 100.0) / 100.0);
+            porFila.add(item);
+        }
+        List<Map<String, Object>> porColumna = new ArrayList<>();
+        for (String col : columnas) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("grupo", col);
+            item.put("total", totalesCols.get(col));
+            item.put("categorias", filas.size());
+            item.put("promedio", filas.isEmpty()
+                    ? 0.0 : Math.round((totalesCols.get(col) / (double) filas.size()) * 100.0) / 100.0);
+            porColumna.add(item);
+        }
+        promedios.put("porFila", porFila);
+        promedios.put("porColumna", porColumna);
+
+        out.put("filas", filas);
+        out.put("columnas", columnas);
+        out.put("categoriasX", categoriasX);
+        out.put("categoriasY", categoriasY);
+        out.put("conteoFilas", totalesFilas);
+        out.put("conteoCols", totalesCols);
+        out.put("celdas", celdas);
+        out.put("tieneDatos", !celdas.isEmpty() && n > 0);
+        out.put("totalN", (int) n);
+        out.put("chi2", rchi);
+        out.put("promedioPorGrupo", promedios);
+        out.put("filtroX", permitidosX.isEmpty() ? "Todas" : String.join(", ", permitidosX));
+        out.put("filtroY", permitidosY.isEmpty() ? "Todas" : String.join(", ", permitidosY));
+        return out;
     }
 
     // CHI-CUADRADO 
