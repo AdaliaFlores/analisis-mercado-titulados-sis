@@ -120,7 +120,6 @@ class ValidacionBrechasTest {
         assertFalse(r.get("demandaTendencias").isEmpty());
         assertFalse(r.get("demandaHerramientas").isEmpty());
         assertFalse(r.get("demandaCompetencias").isEmpty());
-        assertFalse(r.get("contextoEmpleador").isEmpty());
     }
 
     @Test

@@ -56,7 +56,9 @@
     renderAsignaturas(cont, d.asignaturasVentaja, d.asignaturasPocaUtilidad);
     renderHeatmaps(cont, d);
     renderDemanda(cont, d);
-    renderContexto(cont, d.contextoEmpleador);
+    if (typeof window.renderCrucesContextoBrechas === 'function') {
+      window.renderCrucesContextoBrechas(cont, d);
+    }
     renderResumen(cont, d);
   };
 
@@ -308,83 +310,53 @@
       </div>`);
   }
 
-  // Contexto del empleador (rubro, contratación, nivel de formación)
-  function renderContexto(cont, contexto) {
-    if (!contexto || !contexto.length) return;
-    const NOMBRES = { 53: 'Rubro / sector', 55: 'Posibilidad de incorporar', 56: 'Nivel de formación demandado' };
-    const porPregunta = {};
-    contexto.forEach(c => { (porPregunta[c.preguntaId] = porPregunta[c.preguntaId] || []).push(c); });
-
-    let html = '';
-    Object.keys(porPregunta).forEach(pid => {
-      const items = porPregunta[pid];
-      html += `<div class="mb-3">
-        <div class="fw-semibold small text-muted">${NOMBRES[pid] || ('Pregunta ' + pid)}</div>
-        ${items.map(x => `<div class="d-flex justify-content-between small border-bottom py-1">
-            <span>${escapar(x.respuesta)}</span><span class="badge text-bg-light border">${x.total}</span>
-          </div>`).join('')}
-      </div>`;
-    });
-
-    cont.insertAdjacentHTML('beforeend', `
-      <div class="col-12">
-        <div class="card border-0 shadow-sm">
-          <div class="card-body">
-            <h6 class="fw-bold text-warning">Contexto del sector empleador</h6>
-            <div class="row">${html}</div>
-          </div>
-        </div>
-      </div>`);
-  }
-
   // Resumen textual
   function renderResumen(cont, d) {
-    const ind = d.indicadores || [];
-    const radar = d.radar || [];
-    const ventaja = d.asignaturasVentaja || [];
-    const poca = d.asignaturasPocaUtilidad || [];
+    if (!cont) return;
 
-    const mediaMin = ind.length ? ind.reduce((a, b) => a.media < b.media ? a : b) : null;
-    const objTop = radar.filter(r => r.objetivo > 0).sort((a, b) => b.objetivo - a.objetivo).slice(0, 5);
-    const brechaTop = radar.slice().sort((a, b) => b.brecha - a.brecha).slice(0, 5);
+    var rr = (d && d.resumenRecomendaciones) || {};
 
-    let html = '<ul class="mb-0 small">';
-    html += `<li>Se analizaron <strong>${d.totalTitulados}</strong> titulados y <strong>${d.totalEmpleadores}</strong> empleadores.</li>`;
+    var h = '<div class="col-12 mt-4">' +
+            '<div class="card border-warning shadow-sm">' +
+            '<div class="card-header bg-warning text-dark fw-bold">Resumen y recomendaciones</div>' +
+            '<div class="card-body">';
 
-    if (ind.length) {
-      const prom = (ind.reduce((a, b) => a + b.media, 0) / ind.length).toFixed(2);
-      html += `<li>El <strong>Estado Actual</strong> (percepción del titulado) promedia <strong>${prom}/4</strong> en las escalas de formación. `;
-      if (mediaMin) html += `El indicador más bajo (<strong>${mediaMin.media}/4</strong>) es “${escapar(mediaMin.etiqueta)}”, con una desviación de ± ${mediaMin.desviacion} (dispersión ${mediaMin.desviacion >= 1 ? 'alta' : 'moderada'}).`;
-      html += `</li>`;
+    if (!rr.hayDatos) {
+      h += '<p class="small text-muted mb-0">' +
+          esc(rr.mensaje || 'Sin datos disponibles.') +
+          '</p></div></div></div>';
+      cont.insertAdjacentHTML('beforeend', h);
+      return;
     }
 
-    if (objTop.length) {
-      html += `<li><strong>Estado Objetivo</strong>: el mercado demanda principalmente ${objTop.map(o => `<strong>${escapar(o.dimension)}</strong>${o.objetivo > 0 ? ` (${o.objetivo}% de los empleadores)` : ''}`).join(', ')}.</li>`;
-    }
+    h += '<div class="small mb-3"><strong>Hallazgos breves</strong><ul class="mb-0 ps-3">';
+    (rr.hallazgos || []).forEach(function (x) {
+      h += '<li>' + esc(x) + '</li>';
+    });
+    h += '</ul></div>';
 
-    if (brechaTop.length) {
-      html += `<li><strong>Brechas más críticas</strong> (Objetivo − Actual): ${brechaTop.map(b => `${escapar(b.dimension)} <strong>${b.brecha > 0 ? '+' : ''}${b.brecha}%</strong>`).join(', ')}.</li>`;
-    }
+    (rr.recomendaciones || []).forEach(function (t) {
+      h += '<div class="border-start border-' + esc(t.color) + ' border-4 ps-3 mb-3">' +
+            '<span class="badge bg-' + esc(t.color) + ' mb-2">' + esc(t.area) + '</span>' +
+            '<div class="small mb-1"><strong>Hallazgo (por qué):</strong> ' + esc(t.hallazgo) + '</div>' +
+            '<div class="small mb-1"><strong>Lineamiento (qué):</strong> ' + esc(t.lineamiento) + '</div>' +
+            '<div class="small"><strong>Responsable (quién):</strong> ' + esc(t.responsable) + '</div>' +
+          '</div>';
+    });
 
-    if (ventaja.length) {
-      html += `<li>Los titulados perciben mayor preparación en ${ventaja.slice(0, 3).map(v => `<strong>${escapar(v.respuesta)}</strong> (${v.porcentaje}%)`).join(', ')}.</li>`;
-    }
-    if (poca.length) {
-      html += `<li>Las asignaturas señaladas como de <strong>poca utilidad</strong> son ${poca.slice(0, 3).map(v => `<strong>${escapar(v.respuesta)}</strong> (${v.porcentaje}%)`).join(', ')}; conviene revisar su enfoque o intensidad.</li>`;
-    }
+    h += '<div class="small text-muted">Análisis descriptivo. No se afirma significancia estadística.</div>';
+    h += '</div></div></div>';
 
-    html += `<li class="text-muted">Recomendación: reforzar las áreas donde la brecha es positiva (demanda del empleador sin preparación reportada) e integrar tendencias emergentes y herramientas actuales en las asignaturas mejor valoradas.</li>`;
-    html += '</ul>';
+    cont.insertAdjacentHTML('beforeend', h);
 
-    cont.insertAdjacentHTML('beforeend', `
-      <div class="col-12">
-        <div class="card border-0 shadow-sm">
-          <div class="card-body">
-            <h6 class="fw-bold text-warning">Resumen y recomendaciones</h6>
-            ${html}
-          </div>
-        </div>
-      </div>`);
+    function esc(x) {
+      return String(x == null ? '' : x)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
   }
 
   /** Recorta etiquetas largas; el texto completo queda en el tooltip (title). */
@@ -397,5 +369,224 @@
     return String(s == null ? '' : s)
       .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
       .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+  }
+})();
+
+/* CRUCES_CONTEXTO_BRECHAS */
+(function () {
+  'use strict';
+
+  var BLOQUES = [
+    {
+      id: 'SituacionVida',
+      clave: 'cruceSituacionVidaProfesional',
+      titulo: 'Situación laboral × años de vida profesional',
+      etiquetas: ['situación laboral', 'años de vida profesional'],
+      params: ['situacion', 'vida'],
+      nota: 'Situación laboral confrontada con años de vida profesional.'
+    },
+    {
+      id: 'PostgradoSector',
+      clave: 'crucePostgradoSector',
+      titulo: 'Área de interés de posgrado × rubro de la organización donde trabaja (sector)',
+      etiquetas: ['área de posgrado', 'rubro de la organización'],
+      params: ['postgrado', 'sector'],
+      nota: 'Área de interés de posgrado confrontada con el rubro de la organización donde trabaja actualmente.'
+    }
+  ];
+
+  window.renderCrucesContextoBrechas = function (cont, datos) {
+    if (!cont) return;
+    BLOQUES.forEach(function (b) {
+      renderBloque(cont, b, (datos && datos[b.clave]) || {});
+    });
+  };
+
+  function esc(x) {
+    return String(x == null ? '' : x)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function num(x, d) {
+    return x == null || isNaN(Number(x)) ? '—' : Number(x).toFixed(d).replace('.', ',');
+  }
+
+  function pct(v, total) {
+    return total ? Math.round((v / total) * 1000) / 10 : 0;
+  }
+
+  function calor(v, max) {
+    if (!v || !max) return '';
+    var a = Math.min(0.32, 0.06 + (v / max) * 0.26).toFixed(3);
+    return 'background: rgba(13, 110, 253, ' + a + ');';
+  }
+
+  function renderBloque(cont, b, ini) {
+    var cuerpoId = 'cuerpoCruce' + b.id;
+    var sx = 'filtroX' + b.id;
+    var sy = 'filtroY' + b.id;
+
+    var catsX = ini.categoriasX || ini.filas || [];
+    var catsY = ini.categoriasY || ini.columnas || [];
+
+    var estado = { x: 'Todas', y: 'Todas' };
+    var version = 0;
+
+    function opciones(lista) {
+      return '<option value="Todas">Todas las categorías</option>' +
+        lista.map(function (x) {
+          return '<option value="' + esc(x) + '">' + esc(x) + '</option>';
+        }).join('');
+    }
+
+    cont.insertAdjacentHTML('beforeend',
+      '<div class="col-12 mt-3">' +
+        '<div class="card border-0 shadow-sm">' +
+          '<div class="card-body">' +
+            '<h6 class="fw-bold text-warning mb-1">' + esc(b.titulo) + '</h6>' +
+            '<div class="small text-muted mb-2">' + esc(b.nota) + '</div>' +
+
+            '<div class="d-flex flex-wrap gap-3 mb-2">' +
+              '<label class="small mb-0">Filtrar ' + esc(b.etiquetas[0]) + ':' +
+                '<select id="' + sx + '" class="form-select form-select-sm ms-2" ' +
+                  'style="width:auto;max-width:15rem;">' + opciones(catsX) + '</select>' +
+              '</label>' +
+              '<label class="small mb-0">Filtrar ' + esc(b.etiquetas[1]) + ':' +
+                '<select id="' + sy + '" class="form-select form-select-sm ms-2" ' +
+                  'style="width:auto;max-width:15rem;">' + opciones(catsY) + '</select>' +
+              '</label>' +
+            '</div>' +
+
+            '<div id="' + cuerpoId + '"></div>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+
+    function valorCelda(celdas, fila, col) {
+      for (var i = 0; i < celdas.length; i++) {
+        var c = celdas[i];
+        if ((c.valorX || c.x) === fila && (c.valorY || c.y) === col) {
+          return c.total || 0;
+        }
+      }
+      return 0;
+    }
+
+    function pintar(d) {
+      var cuerpo = document.getElementById(cuerpoId);
+      if (!cuerpo) return;
+
+      var filas = d.filas || [];
+      var columnas = d.columnas || [];
+      var celdas = d.celdas || [];
+      var rf = d.conteoFilas || {};
+      var rc = d.conteoCols || {};
+      var n = d.totalN || 0;
+
+      var max = 0;
+      celdas.forEach(function (c) {
+        if ((c.total || 0) > max) max = c.total;
+      });
+
+      var h = '<div class="table-responsive">' +
+        '<table class="table table-sm table-bordered text-center mb-0">' +
+          '<thead class="table-light"><tr>' +
+            '<th class="text-start">Categoría</th>';
+
+      columnas.forEach(function (c) {
+        h += '<th>' + esc(c) + '</th>';
+      });
+      h += '<th>Total</th></tr></thead><tbody>';
+
+      filas.forEach(function (f) {
+        h += '<tr><th class="text-start">' + esc(f) + '</th>';
+        columnas.forEach(function (c) {
+          var v = valorCelda(celdas, f, c);
+          h += '<td style="' + calor(v, max) + '">' + v +
+            (v ? '<br><small>' + num(pct(v, rf[f]), 1) + '%</small>' : '') +
+            '</td>';
+        });
+        h += '<td class="fw-bold">' + (rf[f] || 0) + '</td></tr>';
+      });
+
+      h += '<tr class="table-light"><th class="text-start">Total</th>';
+      columnas.forEach(function (c) {
+        h += '<td class="fw-bold">' + (rc[c] || 0) + '</td>';
+      });
+      h += '<td class="fw-bold">' + n + '</td></tr></tbody></table></div>';
+
+      var chi = d.chi2 || {};
+      h += '<div class="small mt-2"><strong>Chi cuadrado:</strong> ';
+      h += d.tieneDatos
+        ? ('χ²=' + num(chi.chiCuadrado, 3) +
+           ', gl=' + chi.gradosLibertad +
+           ', p=' + num(chi.valorP, 3) +
+           '. ' + esc(chi.interpretacion || ''))
+        : esc(chi.interpretacion || 'No aplicable con los filtros seleccionados.');
+      h += '</div>';
+
+      var prom = d.promedioPorGrupo || {};
+
+      [
+        ['Promedio por ' + b.etiquetas[0], prom.porFila || []],
+        ['Promedio por ' + b.etiquetas[1], prom.porColumna || []]
+      ].forEach(function (par) {
+        if (!par[1].length) return;
+        h += '<div class="small mt-2"><strong>' + esc(par[0]) + ':</strong> ' +
+          par[1].map(function (g) {
+            return esc(g.grupo) + ': ' + num(g.promedio, 2) + ' (n=' + g.total + ')';
+          }).join(' · ') +
+          '</div>';
+      });
+
+      h += '<div class="small text-muted mt-1">' +
+        'Filtros: ' + esc(d.filtroX || 'Todas') + ' / ' + esc(d.filtroY || 'Todas') +
+        '</div>';
+
+      cuerpo.innerHTML = h;
+    }
+
+    function actualizar() {
+      var cuerpo = document.getElementById(cuerpoId);
+      if (cuerpo) cuerpo.innerHTML = '<p class="small text-muted">Actualizando…</p>';
+
+      var mia = ++version;
+      var q = new URLSearchParams();
+      q.set(b.params[0], estado.x);
+      q.set(b.params[1], estado.y);
+
+      fetch('/api/reportes/brechas?' + q.toString())
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
+        .then(function (j) {
+          if (mia === version) pintar((j && j[b.clave]) || {});
+        })
+        .catch(function (e) {
+          if (mia !== version) return;
+          var c = document.getElementById(cuerpoId);
+          if (c) {
+            c.innerHTML = '<div class="alert alert-danger small">Error: ' + esc(e.message) + '</div>';
+          }
+        });
+    }
+
+    document.getElementById(sx).addEventListener('change', function (e) {
+      estado.x = e.target.value;
+      actualizar();
+    });
+
+    document.getElementById(sy).addEventListener('change', function (e) {
+      estado.y = e.target.value;
+      actualizar();
+    });
+
+    pintar(ini);
   }
 })();
