@@ -22,20 +22,20 @@ public class AnalisisDAO {
 
     private static final int MIN_N_GRUPO = 5;
 
-    /** Frecuencias de una pregunta (opcionalmente agrupando sus opciones). */
+
     public static List<ConteoRespuesta> frecuencias(int preguntaId, boolean agrupada,
                                                     FiltroEnvio filtro) throws SQLException {
         String etiqueta = agrupada ? "COALESCE(g.grupo, TRIM(a.respuesta))" : "TRIM(a.respuesta)";
-        String unionGrupo = agrupada
-            ? "LEFT JOIN agrupacion_opcion g ON g.pregunta_id = a.pregunta_id AND g.opcion = TRIM(a.respuesta) "
-            : "";
+        // "g" es la tabla de agrupación o la de codificación; ambas tienen la columna "orden"
+        String tablaOrden = agrupada ? "agrupacion_opcion" : "codificacion_opcion";
         String sql = "SELECT " + etiqueta + " AS etiqueta, COUNT(*) AS total, "
                 + "ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS porcentaje "
-                + "FROM respuestas a " + unionGrupo
+                + "FROM respuestas a "
+                + "LEFT JOIN " + tablaOrden + " g ON g.pregunta_id = a.pregunta_id AND g.opcion = TRIM(a.respuesta) "
                 + "WHERE a.pregunta_id = ? AND a.envio_id IS NOT NULL "
                 + "AND COALESCE(TRIM(a.respuesta), '') <> ''"
                 + clausulaFiltros(filtro, "a")
-                + " GROUP BY 1 ORDER BY total DESC, etiqueta";
+                + " GROUP BY 1 ORDER BY MIN(g.orden), total DESC, etiqueta";
 
         List<ConteoRespuesta> lista = new ArrayList<>();
         try (Connection conn = Database.getConnection();
@@ -57,25 +57,25 @@ public class AnalisisDAO {
         return lista;
     }
 
-    /** Media, desviación estándar muestral y n del valor de una pregunta, agrupado por otra. */
     public static ResultadoPromedio promedioPorGrupo(int preguntaValor, int preguntaGrupo,
-                                                     FiltroEnvio filtro) throws SQLException {
-        String sql = """
-            SELECT TRIM(g.respuesta)           AS grupo,
-                   COUNT(*)                    AS total,
-                   COUNT(c.valor)              AS n,
-                   COALESCE(SUM(c.valor), 0)   AS suma,
-                   AVG(c.valor)                AS media,
-                   STDDEV_SAMP(c.valor)        AS desviacion
-            FROM respuestas g
-            JOIN respuestas v ON v.envio_id = g.envio_id AND v.pregunta_id = ?
-            LEFT JOIN codificacion_opcion c
-                   ON c.pregunta_id = v.pregunta_id AND c.opcion = TRIM(v.respuesta)
-            WHERE g.pregunta_id = ?
-              AND COALESCE(TRIM(g.respuesta), '') <> ''
-              AND COALESCE(TRIM(v.respuesta), '') <> ''
-            """ + clausulaFiltros(filtro, "g")
-            + " GROUP BY TRIM(g.respuesta) ORDER BY n DESC, grupo";
+                                                     boolean agrupada, FiltroEnvio filtro) throws SQLException {
+        String etiqueta = agrupada ? "COALESCE(ga.grupo, TRIM(g.respuesta))" : "TRIM(g.respuesta)";
+        String unionGrupo = agrupada
+            ? "LEFT JOIN agrupacion_opcion ga ON ga.pregunta_id = g.pregunta_id AND ga.opcion = TRIM(g.respuesta) "
+            : "";
+        String orden = agrupada ? "MIN(ga.orden), etiqueta" : "n DESC, etiqueta";
+
+        String sql = "SELECT " + etiqueta + " AS etiqueta, "
+                + "COUNT(*) AS total, COUNT(c.valor) AS n, COALESCE(SUM(c.valor), 0) AS suma, "
+                + "AVG(c.valor) AS media, STDDEV_SAMP(c.valor) AS desviacion "
+                + "FROM respuestas g "
+                + "JOIN respuestas v ON v.envio_id = g.envio_id AND v.pregunta_id = ? "
+                + "LEFT JOIN codificacion_opcion c ON c.pregunta_id = v.pregunta_id AND c.opcion = TRIM(v.respuesta) "
+                + unionGrupo
+                + "WHERE g.pregunta_id = ? AND COALESCE(TRIM(g.respuesta), '') <> '' "
+                + "AND COALESCE(TRIM(v.respuesta), '') <> ''"
+                + clausulaFiltros(filtro, "g")
+                + " GROUP BY 1 ORDER BY " + orden;
 
         List<ResumenGrupo> grupos = new ArrayList<>();
         int nTotal = 0, sinCod = 0;
@@ -83,7 +83,7 @@ public class AnalisisDAO {
         try (Connection conn = Database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             int i = 1;
-            stmt.setInt(i++, preguntaValor);   // el "?" del JOIN va primero
+            stmt.setInt(i++, preguntaValor);
             stmt.setInt(i++, preguntaGrupo);
             enlazarFiltros(stmt, i, filtro);
             try (ResultSet rs = stmt.executeQuery()) {
@@ -91,7 +91,7 @@ public class AnalisisDAO {
                     int total = rs.getInt("total");
                     int n = rs.getInt("n");
                     double suma = rs.getDouble("suma");
-                    grupos.add(new ResumenGrupo(rs.getString("grupo"), total, n, total - n, suma,
+                    grupos.add(new ResumenGrupo(rs.getString("etiqueta"), total, n, total - n, suma,
                             decimalONulo(rs.getBigDecimal("media")),
                             decimalONulo(rs.getBigDecimal("desviacion")),
                             n >= MIN_N_GRUPO));
@@ -105,7 +105,6 @@ public class AnalisisDAO {
         return new ResultadoPromedio(grupos, nTotal, sinCod, sumaTotal, mediaGlobal);
     }
 
-    /** Celdas de la tabla de contingencia X × Y (opcionalmente con las opciones agrupadas). */
     public static List<CeldaCruce> contingencia(int x, int y, boolean agrupada,
                                                 FiltroEnvio filtro) throws SQLException {
         String ex = agrupada ? "COALESCE(ga.grupo, TRIM(a.respuesta))" : "TRIM(a.respuesta)";
@@ -141,7 +140,6 @@ public class AnalisisDAO {
         return lista;
     }
 
-    /** Orden de presentación de las categorías de una pregunta (mapa etiqueta -> orden). */
     public static Map<String, Integer> ordenEtiquetas(int preguntaId, boolean agrupada) throws SQLException {
         String sql = agrupada
             ? "SELECT grupo AS etiqueta, MIN(orden) AS orden FROM agrupacion_opcion WHERE pregunta_id = ? GROUP BY grupo"
@@ -168,9 +166,29 @@ public class AnalisisDAO {
         }
     }
 
-    // ---------- Filtros combinados (cualquier cantidad) ----------
+    public static List<String> opcionesSinAgrupar(int preguntaId) throws SQLException {
+        String sql = """
+            SELECT DISTINCT TRIM(r.respuesta) AS opcion
+            FROM respuestas r
+            LEFT JOIN agrupacion_opcion g
+                   ON g.pregunta_id = r.pregunta_id AND g.opcion = TRIM(r.respuesta)
+            WHERE r.pregunta_id = ? AND r.envio_id IS NOT NULL
+              AND COALESCE(TRIM(r.respuesta), '') <> ''
+              AND g.opcion IS NULL
+            ORDER BY 1
+            LIMIT 10
+            """;
+        List<String> lista = new ArrayList<>();
+        try (Connection conn = Database.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, preguntaId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) lista.add(rs.getString("opcion"));
+            }
+        }
+        return lista;
+    }
 
-    // Solo se concatenan números de bucle y "?"; los valores siempre van como parámetros
     private static String clausulaFiltros(FiltroEnvio filtro, String alias) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < filtro.getCondiciones().size(); i++) {
